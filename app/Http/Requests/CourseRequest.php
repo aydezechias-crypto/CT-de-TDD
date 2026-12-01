@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Enums\Room;
 use App\Enums\Weekday;
+use App\Models\ClosedRoom;
 use App\Models\Course;
 use App\Models\User;
 use Closure;
@@ -87,6 +88,10 @@ class CourseRequest extends FormRequest
                     return;
                 }
 
+                if ($this->roomIsClosed() && ! $this->keepsCurrentRoom()) {
+                    $validator->errors()->add('room', 'Cette salle est fermée : aucun cours ne peut y être programmé.');
+                }
+
                 if ($this->overlapsAnotherCourse()) {
                     $validator->errors()->add('starts_at', 'Ce créneau chevauche un autre cours que vous enseignez déjà.');
                 }
@@ -102,6 +107,28 @@ class CourseRequest extends FormRequest
         $course = $this->route('course');
 
         return $course instanceof Course ? $course : null;
+    }
+
+    /**
+     * Determine if the requested room is currently closed.
+     */
+    private function roomIsClosed(): bool
+    {
+        return ClosedRoom::query()
+            ->where('room', $this->string('room')->toString())
+            ->exists();
+    }
+
+    /**
+     * Determine if the course keeps the room it already had.
+     *
+     * A closed room blocks new courses and moves, but not edits that leave the room unchanged.
+     */
+    private function keepsCurrentRoom(): bool
+    {
+        $course = $this->editedCourse();
+
+        return $course !== null && $course->room === $this->string('room')->toString();
     }
 
     /**
